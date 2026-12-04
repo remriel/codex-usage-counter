@@ -1,6 +1,6 @@
 # Codex Usage Counter
 
-![Codex Usage Counter on Windows with usage limits and reset countdowns](screenshots/counter.png)
+![Codex Usage Counter on Windows showing allowance limits, reset countdowns, and prepaid credits](screenshots/counter.png)
 
 **[Download the latest Windows app](https://github.com/remriel/codex-usage-counter/releases/latest)** · [Screenshots](#screenshots) · [Usage details](#what-it-does)
 
@@ -40,13 +40,23 @@ The executable is self-contained and does not require Python to be installed.
 
 ## Screenshots
 
+These Windows screenshots use sample data.
+
 ### Counter window
 
-![Codex Usage Counter showing the tracked model and effort above separate 5-hour and weekly allowance cards, rates, ETAs, and token activity](screenshots/counter.png)
+![Codex Usage Counter showing the tracked model and effort above separate 5-hour and weekly allowance cards, pace, token activity, and prepaid credits remaining](screenshots/counter.png)
 
-### Statistics view
+### Hourly Statistics
 
 ![Codex Usage Counter Hourly Statistics showing the prominent model and effort context, continuous 5-hour and weekly usage, pace lines, and token activity](screenshots/statistics.png)
+
+### Daily Statistics
+
+![Daily Statistics showing allowance usage, pace, and token totals by day](screenshots/statistics-daily.png)
+
+### Weekly Statistics
+
+![Weekly Statistics showing allowance usage, pace, and token totals by week](screenshots/statistics-weekly.png)
 
 ## How the data is read
 
