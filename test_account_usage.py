@@ -29,6 +29,52 @@ class CombinedReaderTests(unittest.TestCase):
         reader._account_revision = -1
         return reader
 
+    def test_credit_balance_is_independent_of_allowance_windows(self):
+        payload = {"rateLimits": {"credits": {
+            "balance": "125.005", "hasCredits": True, "unlimited": False,
+        }}}
+        reader = self.reader(app.UsageSnapshot(used_percent=5), (payload, 1000, None, 1))
+        with patch.object(app.time, "time", return_value=1001):
+            result = reader.read()
+        self.assertEqual(result.credits_remaining, "125.005")
+        self.assertEqual(result.used_percent, 5)
+        self.assertEqual(result.allowance_source, "local")
+
+    def test_credits_clear_on_failure_staleness_and_new_account_response(self):
+        payload = account_payload()
+        payload["rateLimitsByLimitId"]["codex"]["credits"] = {
+            "balance": "17.25", "hasCredits": True, "unlimited": False,
+        }
+        reader = self.reader(app.UsageSnapshot(), (payload, 1000, None, 1))
+        with patch.object(app.time, "time", return_value=1001):
+            self.assertEqual(reader.read().credits_remaining, "17.25")
+            for state in ((payload, 1000, "Account unavailable", 2),
+                          (payload, 950, None, 3), (account_payload(), 1001, None, 4)):
+                reader.account.snapshot.return_value = state
+                self.assertIsNone(reader.read().credits_remaining)
+                self.assertEqual(reader.read().used_percent, 45)
+
+    def test_credit_states_and_codex_bucket_isolation(self):
+        for credits, expected in (
+            ({"balance": "0", "hasCredits": False, "unlimited": False}, "0"),
+            ({"balance": None, "hasCredits": True, "unlimited": True}, "Unlimited"),
+            ({"balance": None, "hasCredits": False, "unlimited": False}, None),
+            ({"balance": True, "unlimited": False}, None),
+            ({"balance": "NaN", "unlimited": False}, None),
+            ({"balance": "1e3", "unlimited": False}, None),
+            ({"balance": "3", "unlimited": "false"}, None),
+            (None, None),
+        ):
+            with self.subTest(credits=credits):
+                payload = account_payload()
+                payload["rateLimitsByLimitId"]["codex"]["credits"] = credits
+                payload["rateLimitsByLimitId"]["other"] = {
+                    "credits": {"balance": "123", "unlimited": False},
+                }
+                reader = self.reader(app.UsageSnapshot(), (payload, 1000, None, 1))
+                with patch.object(app.time, "time", return_value=1000):
+                    self.assertEqual(reader.read().credits_remaining, expected)
+
     def test_cloud_usage_updates_with_frozen_local_files(self):
         local = app.UsageSnapshot(timestamp=100, used_percent=5, total_tokens=123,
                                   model="old-model", source_path="old.jsonl")
@@ -141,6 +187,24 @@ class TransportTests(unittest.TestCase):
         client._publish(account_payload(), 100)
         client._publish(error="offline")
         self.assertEqual(client._state, (account_payload(), 100, "offline", 2))
+
+    def test_consecutive_polls_reload_codex_sign_in(self):
+        client = account_usage.AccountUsageClient(Path("."))
+        calls = []
+
+        def request(method):
+            calls.append(method)
+            if calls.count(method) == 2:
+                client._stop.set()
+            return account_payload()
+
+        with patch.object(client, "_connect", side_effect=lambda: calls.append("connect")), \
+                patch.object(client, "_request", side_effect=request), \
+                patch.object(client, "_disconnect", side_effect=lambda: calls.append("disconnect")), \
+                patch.object(client._wake, "wait"):
+            client._run()
+
+        self.assertEqual(calls[:6], ["connect", "account/rateLimits/read", "disconnect"] * 2)
 
     def test_snapshot_is_nonblocking_while_network_waits_and_close_stops_worker(self):
         client = account_usage.AccountUsageClient(Path("."))

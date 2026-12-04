@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -19,8 +20,32 @@ ACCOUNT_POLL_SECONDS = 15
 REQUEST_TIMEOUT_SECONDS = 15
 
 
+def codex_limits(payload: Any) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    buckets = payload.get("rateLimitsByLimitId")
+    limits = buckets.get("codex") if isinstance(buckets, dict) else payload.get("rateLimits")
+    if isinstance(limits, dict) and limits.get("limitId") in (None, "codex"):
+        return limits
+    return None
+
+
+def credit_balance(limits: dict[str, Any] | None) -> str | None:
+    credits = limits.get("credits") if limits is not None else None
+    if not isinstance(credits, dict):
+        return None
+    if credits.get("unlimited") is True:
+        return "Unlimited"
+    balance = credits.get("balance")
+    # The protocol supplies a decimal string. Keep its precision, including explicit zero.
+    if credits.get("unlimited") is False and isinstance(balance, str):
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", balance):
+            return balance
+    return None
+
+
 class AccountUsageClient:
-    """One hidden stdio child and an independent polling thread; never starts an agent turn."""
+    """Poll using a hidden stdio child; never starts an agent turn."""
 
     def __init__(self, codex_home: Path) -> None:
         self.codex_home = codex_home
@@ -174,16 +199,17 @@ class AccountUsageClient:
             while not self._stop.is_set():
                 self._wake.clear()
                 try:
-                    if self._process is None:
-                        self._connect()
+                    # A long-lived server can cache managed sign-in across external account switches.
+                    self._connect()
                     payload = self._request("account/rateLimits/read")
                     self._publish(payload, time.time())
                     failures = 0
                 except (OSError, ValueError, RuntimeError, TimeoutError) as error:
                     message = str(error) if isinstance(error, (RuntimeError, TimeoutError)) else "Account connection unavailable; retrying"
                     self._publish(error=message)
-                    self._disconnect()
                     failures += 1
+                finally:
+                    self._disconnect()
                 self._wake.wait(min(300, ACCOUNT_POLL_SECONDS * 2 ** min(failures, 4)))
         finally:
             self._disconnect()

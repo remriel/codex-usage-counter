@@ -27,7 +27,13 @@ from typing import Any, Optional
 import tkinter as tk
 from tkinter import messagebox
 
-from account_usage import AccountUsageClient
+from account_usage import (
+    ACCOUNT_POLL_SECONDS,
+    REQUEST_TIMEOUT_SECONDS,
+    AccountUsageClient,
+    codex_limits,
+    credit_balance,
+)
 from version import APP_VERSION
 
 try:
@@ -1125,6 +1131,7 @@ class UsageSnapshot:
     token_timestamp: Optional[float] = None
     error: Optional[str] = None
     allowance_source: str = "local"
+    credits_remaining: Optional[str] = None
 
     @property
     def has_data(self) -> bool:
@@ -1716,11 +1723,8 @@ class CombinedUsageReader:
 
     @staticmethod
     def account_snapshot(payload: Any, timestamp: Optional[float]) -> Optional[UsageSnapshot]:
-        if not isinstance(payload, dict) or timestamp is None:
-            return None
-        buckets = payload.get("rateLimitsByLimitId")
-        limits = buckets.get("codex") if isinstance(buckets, dict) else payload.get("rateLimits")
-        if not isinstance(limits, dict) or limits.get("limitId") not in (None, "codex"):
+        limits = codex_limits(payload)
+        if limits is None or timestamp is None:
             return None
         normalized = {}
         for name in ("primary", "secondary"):
@@ -1748,8 +1752,15 @@ class CombinedUsageReader:
         payload, timestamp, error, revision = self.account.snapshot()
         self._account_revision = revision
         account = self.account_snapshot(payload, timestamp)
+        credits = None
+        if (
+            error is None and timestamp is not None
+            and time.time() - timestamp <= ACCOUNT_POLL_SECONDS + REQUEST_TIMEOUT_SECONDS
+        ):
+            credits = credit_balance(codex_limits(payload))
         if account is None:
-            return replace(local, error=error or "Account allowances unavailable; local fallback")
+            return replace(local, credits_remaining=credits,
+                           error=error or "Account allowances unavailable; local fallback")
         if error and (local.timestamp or 0) > (account.timestamp or 0):
             return replace(local, error=error + " · local fallback")
         # A successful account poll must never make old local model/token data look active.
@@ -1761,7 +1772,7 @@ class CombinedUsageReader:
                 "model", "reasoning_effort", "context_timestamp", "token_timestamp",
             )}
             account = replace(account, **activity)
-        return replace(account, error=error)
+        return replace(account, error=error, credits_remaining=credits)
 
     def local_signal_changed(self) -> bool:
         return self.account.snapshot()[3] != self._account_revision or self.local.local_signal_changed()
@@ -2299,17 +2310,17 @@ class UsageApp:
         self.canvas = tk.Canvas(
             self.root,
             width=460,
-            height=440,
+            height=482,
             bg=COLORS["ink"],
             highlightthickness=0,
             bd=0,
         )
         self.canvas.pack(fill="both", expand=True)
 
-        self.refresh_button = self._make_button("Refresh now", self.refresh_now, COLORS["panel_raised"], 22, 394, 100)
-        self.hide_button = self._make_button("Hide to tray", self.hide_to_tray, COLORS["panel_raised"], 130, 394, 110)
-        self.settings_button = self._make_button("Settings", self.open_settings, COLORS["panel_raised"], 248, 394, 86)
-        self.dashboard_button = self._make_button("Dashboard", self.open_dashboard, COLORS["coral"], 342, 394, 96)
+        self.refresh_button = self._make_button("Refresh now", self.refresh_now, COLORS["panel_raised"], 22, 436, 100)
+        self.hide_button = self._make_button("Hide to tray", self.hide_to_tray, COLORS["panel_raised"], 130, 436, 110)
+        self.settings_button = self._make_button("Settings", self.open_settings, COLORS["panel_raised"], 248, 436, 86)
+        self.dashboard_button = self._make_button("Dashboard", self.open_dashboard, COLORS["coral"], 342, 436, 96)
         self.stats_button = self._make_button("Stats", self.open_statistics, COLORS["panel_raised"], 314, 20, 58)
 
         self.context_menu = tk.Menu(
@@ -2340,11 +2351,11 @@ class UsageApp:
 
     def _initial_geometry(self) -> str:
         try:
-            width, height = 460, 440
+            width, height = 460, 482
             screen_w = self.root.winfo_screenwidth()
             screen_h = self.root.winfo_screenheight()
         except tk.TclError:
-            return "460x440+40+40"
+            return "460x482+40+40"
         return f"{width}x{height}+{max(20, screen_w - width - 36)}+{max(20, screen_h - height - 80)}"
 
     def _make_button(self, text: str, command: Any, background: str, x: int, y: int, width: int) -> tk.Button:
@@ -2647,6 +2658,13 @@ class UsageApp:
             token_detail += f"  ·  {cached_share:.0f}% CACHED"
         self.canvas.create_text(270, 338, text=token_detail, anchor="w", fill=COLORS["soft"], font=("Segoe UI", 8, "bold"))
 
+        self._rounded_rect(16, 364, 444, 396, 10, COLORS["panel_raised"], COLORS["line"])
+        self.canvas.create_text(30, 380, text="PREPAID CREDITS REMAINING", anchor="w",
+                                fill=COLORS["muted"], font=("Segoe UI", 9, "bold"))
+        self.canvas.create_text(430, 380, text=snapshot.credits_remaining or "Unavailable", anchor="e",
+                                fill=COLORS["mint"] if snapshot.credits_remaining is not None else COLORS["soft"],
+                                font=("Segoe UI", 11, "bold"), tags=("prepaid-credit-value",))
+
         if snapshot.error:
             footer = snapshot.error
             footer_color = COLORS["amber"]
@@ -2655,7 +2673,7 @@ class UsageApp:
             source = "Account · local + cloud" if snapshot.allowance_source == "account" else "Local telemetry"
             footer = f"{source}  ·  {signal}"
             footer_color = COLORS["muted"]
-        self.canvas.create_text(20, 372, text=footer, anchor="w", fill=footer_color, font=("Segoe UI", 8))
+        self.canvas.create_text(20, 414, text=footer, anchor="w", fill=footer_color, font=("Segoe UI", 8))
 
     def _update_tray(self, snapshot: UsageSnapshot) -> None:
         display_percent = self._display_percent(snapshot)
