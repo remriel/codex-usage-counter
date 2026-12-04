@@ -10,6 +10,7 @@ A live Windows tray counter for Codex 5-hour and weekly usage, rates, ETAs, rese
 
 ## What it does
 
+- Shows the remaining prepaid Codex credits in the main window when Codex reports a balance or unlimited access. Displays Unavailable when the account response is missing, stale, or unreachable.
 - Shows independent 5-hour and weekly Codex allowance percentages, reset countdowns, pace, and ETA.
 - Shows the currently tracked model and reasoning effort prominently on the main counter, including **GPT-6 ASTRA**, **GPT-6 SOL**, and **GPT-6 LUNA**. It keeps GPT-5.6 Sol, Terra, and Luna distinct, such as **TRACKING · GPT-6 SOL · HIGH**.
 - Tracks recent local-task input, cached-input, output, reasoning, total, and last-response token counts. Cloud task token totals and cloud model attribution are not exposed by the allowance reader.
@@ -49,11 +50,11 @@ The executable is self-contained and does not require Python to be installed.
 
 ## How the data is read
 
-The counter launches one hidden `codex app-server` process and uses the documented [`account/rateLimits/read`](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt) method. It reads account allowances every 15 seconds independently of local session activity. This allows 5-hour and weekly percentages, history, pace, and reset countdowns to keep updating while you work in a cloud environment. The counter must be running and online to collect samples; it does not backfill the period when it was closed.
+The counter launches a hidden `codex app-server` for each account poll so Codex reads the selected profile’s current sign-in and uses the documented [`account/rateLimits/read`](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt) method. It reads account allowances every 15 seconds independently of local session activity. This allows 5-hour and weekly percentages, history, pace, and reset countdowns to keep updating while you work in a cloud environment. The counter must be running and online to collect samples; it does not backfill the period when it was closed.
 
 The Codex executable is discovered on PATH (`codex.exe` on Windows), with `%LOCALAPPDATA%\OpenAI\Codex\bin\codex.exe` as an additional Windows location. If it is missing, install Codex CLI and sign in to the same ChatGPT account/profile. The packaged counter still needs no Python installation. The counter uses Codex's existing sign-in and requires no OpenAI API key. It sends only initialization and usage-read requests, never starts an agent turn, and never redeems a reset or changes your plan.
 
-Account reads run on their own background thread, with request timeouts and capped retry backoff. **Refresh now** also requests a fresh account reading. Connection or sign-in failures are displayed in the footer and preserve the last successful account timestamp; newer local telemetry can take over. Failed requests do not make cached percentages appear fresh.
+The prepaid balance is displayed only in the main window and is never saved to history or settings. Account reads run on their own background thread, with request timeouts and capped retry backoff. **Refresh now** also requests a fresh account reading. Connection or sign-in failures are displayed in the footer and preserve the last successful account timestamp; newer local telemetry can take over. Failed requests do not make cached percentages appear fresh.
 
 `ACCOUNT · LOCAL + CLOUD` identifies account tracking when no recent local task metadata is available. Model and token values are explicitly local-only and disappear after 30 seconds without local allowance telemetry. They must not be interpreted as the active cloud task's model or token totals. Account polling records observations while the counter is running, including unchanged allowances during idle time.
 

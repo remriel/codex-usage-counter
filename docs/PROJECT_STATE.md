@@ -1,3 +1,9 @@
+# Prepaid credits (v1.3.0)
+
+The main counter renders the balance from the selected profile's Codex app-server response. The primary Codex bucket reports `credits.balance` as a nullable decimal string, plus `unlimited` and `hasCredits` flags. The numeric balance retains its reported precision. Missing amounts display Unavailable. The field is in memory and outside history, settings, tray text, and taskbar titles.
+
+The worker starts a hidden app-server for each poll because the managed auth session can be cached by a long-lived process. A failed or stale read hides the credits while the existing allowance fallback continues. The worker uses the selected Codex home; the app does not handle its credentials.
+
 # Project state
 
 ## Architecture and decisions

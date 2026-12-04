@@ -1,3 +1,10 @@
+# Prepaid credits (v1.3.0)
+
+- Added the prepaid credit row and preserved the existing allowance, performance, and settings behavior.
+- Verified the field shape and rendered the live value privately on Windows. Tested zero, unlimited, and unavailable states in the native window.
+- Passed 78 application tests and seven packaging tests. Built the Windows executable with the established build script and verified its embedded 1.3.0 version.
+- Release and rollback notes are on the [v1.3.0 release page](https://github.com/remriel/codex-usage-counter/releases/tag/v1.3.0).
+
 # PC update complete
 
 Objective: Update the installed counter to the published v1.2.2 release.
