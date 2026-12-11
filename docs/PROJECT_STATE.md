@@ -1,3 +1,12 @@
+# v1.3.1 publication and two-computer update complete
+
+Progress: 100%. Published https://github.com/remriel/codex-usage-counter/releases/tag/v1.3.1 from merged PR #46, commit c78211ddc81809f768193fcb13ea67b0f90c7142. Both executable and source ZIP are uploaded as a public, non-draft release.
+
+REMY and NOVA were updated in their existing installation locations. Both restarted successfully, respond, and show fresh account allowance data. Settings and history were preserved; prior executables were backed up locally. The temporary NOVA update task was removed. Initial stale data on NOVA cleared after the first successful account poll.
+
+Verified: 90 application tests plus 7 packaging tests; native synthetic-data layout inspected; final Windows package rebuilt. Credits forecasts collect new balance observations because earlier versions did not store them. Future consumption remains an estimate; top-ups, corrections, and stale or missing samples require fresh collection.
+
+RESUME HERE: No implementation, release, or installation work remains. Investigate only a new reported issue. No network settings changed. No pending local code changes.
 # Current forecast model (v1.3.1)
 
 The recent rate is a centered least-squares slope over at most 45 minutes, with two samples spanning at least 60 seconds. Recursive EMA was removed because its result depended on chart context and retained residual burn after a fully idle window. Each allowance resets its trend after a reset boundary, downward correction, or stale gap (>10 minutes). Corrections remain in stored history. Historical ETA uses each allowance sample clock; live ETA refuses expired resets and stale estimates.
@@ -144,4 +153,3 @@ Release source contains the pre-publication build record. Final publication evid
 ## RESUME HERE
 
 v1.2.2 is published as latest and now installed on the PC. Installed hash matches the published executable. The app and owned account reader are running, the window is responsive, settings/history are preserved, and the error log is unchanged. Previous executable and data backup are retained locally in task outputs. No release or installation work remains. Use docs/PROGRESS.md and the local PC_UPDATE.json for the full completion record.
-
