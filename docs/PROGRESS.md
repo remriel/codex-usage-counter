@@ -1,3 +1,12 @@
+# v1.3.1 publication and two-computer update complete
+
+Progress: 100%. Published https://github.com/remriel/codex-usage-counter/releases/tag/v1.3.1 from merged PR #46, commit c78211ddc81809f768193fcb13ea67b0f90c7142. Both executable and source ZIP are uploaded as a public, non-draft release.
+
+REMY and NOVA were updated in their existing installation locations. Both restarted successfully, respond, and show fresh account allowance data. Settings and history were preserved; prior executables were backed up locally. The temporary NOVA update task was removed. Initial stale data on NOVA cleared after the first successful account poll.
+
+Verified: 90 application tests plus 7 packaging tests; native synthetic-data layout inspected; final Windows package rebuilt. Credits forecasts collect new balance observations because earlier versions did not store them. Future consumption remains an estimate; top-ups, corrections, and stale or missing samples require fresh collection.
+
+RESUME HERE: No implementation, release, or installation work remains. Investigate only a new reported issue. No network settings changed. No pending local code changes.
 # ETA and rate fixes plus credits ETA (v1.3.1)
 
 Objective: Fix allowance forecasts, add prepaid credits ETA, publish, and update REMY and NOVA.
@@ -190,4 +199,3 @@ Release: https://github.com/remriel/codex-usage-counter/releases/tag/v1.2.0
 Windows executable SHA256: EFEBD0EEC5EA5B211488A3F11F8872D20EDAF3CD0CBCE0D20EC41D3535D4E372
 Source archive SHA256: 4833A16821CAD1461246B02BD8E164727CDC5F3A52AA56701F8A09F0D3BD6E92
 Published assets: CodexUsageCounter.exe (15,222,715 bytes), CodexUsageCounter-source-v1.2.0.zip (2,074,211 bytes).
-
