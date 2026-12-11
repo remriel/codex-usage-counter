@@ -1,3 +1,14 @@
+# ETA and rate fixes plus credits ETA (v1.3.1)
+
+Objective: Fix allowance forecasts, add prepaid credits ETA, publish, and update REMY and NOVA.
+Progress: 80% — implementation and verification complete; publication and installation pending.
+
+- Replaced recursive sample-count smoothing with centered rolling 45-minute regression. Same observations produce the same estimate across chart ranges.
+- Reset, correction, and >10-minute gap boundaries restart collection independently per allowance. Idle windows produce exactly zero.
+- Expired allowance resets show awaiting reset. Historical cards use observation time. Live cards reject stale rates. Subminute forecasts show <1m.
+- Added credits ETA and credits/hour to the native main window. Numeric balances persist in existing profile-isolated history; top-ups/missing readings restart collection. Credits ignore allowance reset boundaries.
+- Verified 90 application tests and 7 packaging tests. Seven new defect regressions failed before the fixes. Native synthetic-data screenshot reviewed, including new credits layout.
+- RESUME HERE: rebuild final package; commit and PR; merge through normal GitHub workflow; publish v1.3.1; update both existing installations, preserve settings/history, and verify running processes.
 # Prepaid credits (v1.3.0)
 
 - Added the prepaid credit row and preserved the existing allowance, performance, and settings behavior.
@@ -179,3 +190,4 @@ Release: https://github.com/remriel/codex-usage-counter/releases/tag/v1.2.0
 Windows executable SHA256: EFEBD0EEC5EA5B211488A3F11F8872D20EDAF3CD0CBCE0D20EC41D3535D4E372
 Source archive SHA256: 4833A16821CAD1461246B02BD8E164727CDC5F3A52AA56701F8A09F0D3BD6E92
 Published assets: CodexUsageCounter.exe (15,222,715 bytes), CodexUsageCounter-source-v1.2.0.zip (2,074,211 bytes).
+

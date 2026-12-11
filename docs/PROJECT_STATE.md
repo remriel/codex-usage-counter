@@ -1,3 +1,12 @@
+# Current forecast model (v1.3.1)
+
+The recent rate is a centered least-squares slope over at most 45 minutes, with two samples spanning at least 60 seconds. Recursive EMA was removed because its result depended on chart context and retained residual burn after a fully idle window. Each allowance resets its trend after a reset boundary, downward correction, or stale gap (>10 minutes). Corrections remain in stored history. Historical ETA uses each allowance sample clock; live ETA refuses expired resets and stale estimates.
+
+Credits use the same bounded slope with the sign reversed, without allowance reset boundaries. A rising balance or missing value restarts collection. Numeric credits_remaining is now retained in the existing profile-specific history file; old files without the optional field remain valid. The display preserves the original balance string. Zero, Unlimited, unavailable, collecting, and no-burn states are explicit. This supersedes the old statement below that credits are never stored in history. Forecasts represent observed recent trends, not guaranteed future consumption. Main window height is now 522 logical pixels.
+
+Key implementation: UsageHistory.rate_series/_slope/_point/record, UsageApp._current_rate/_format_eta/_format_credit_eta/_format_duration/_draw/_render_statistics. Tests: test_rate_eta.py plus existing suites.
+
+RESUME HERE: Complete v1.3.1 publication and two-PC install; consult the latest PROGRESS entry. Existing NOVA SMB/DCOM/Task Scheduler access works despite Desktop Commander being offline. No network configuration changes are needed.
 # Prepaid credits (v1.3.0)
 
 The main counter renders the balance from the selected profile's Codex app-server response. The primary Codex bucket reports `credits.balance` as a nullable decimal string, plus `unlimited` and `hasCredits` flags. The numeric balance retains its reported precision. Missing amounts display Unavailable. The field is in memory and outside history, settings, tray text, and taskbar titles.
@@ -135,3 +144,4 @@ Release source contains the pre-publication build record. Final publication evid
 ## RESUME HERE
 
 v1.2.2 is published as latest and now installed on the PC. Installed hash matches the published executable. The app and owned account reader are running, the window is responsive, settings/history are preserved, and the error log is unchanged. Previous executable and data backup are retained locally in task outputs. No release or installation work remains. Use docs/PROGRESS.md and the local PC_UPDATE.json for the full completion record.
+

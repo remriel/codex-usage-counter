@@ -623,7 +623,7 @@ class AppRegressionTests(unittest.TestCase):
     def test_historical_eta_uses_sample_clock(self):
         with patch.object(app.time, 'time', return_value=100000):
             self.assertEqual(app.UsageApp._format_eta(50, 10, 4600, 1000), 'after reset')
-            self.assertEqual(app.UsageApp._format_eta(50, 10, 4600), '5.0h')
+            self.assertEqual(app.UsageApp._format_eta(50, 10, 4600), 'awaiting reset')
 
     def test_pan_redraws_are_coalesced(self):
         counter = self.make_app()
