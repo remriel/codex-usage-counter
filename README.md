@@ -88,6 +88,8 @@ Statistics fits its charts to the available screen space, including at 175% Wind
 
 Run the synthetic telemetry regression tests with `python -m unittest -v`. These cover model labels, invalid telemetry, swapped allowance windows, and session discovery. Discovery retains only the 48 newest candidates and skips files that disappear mid-scan. Frequent reads reuse candidates and check today/yesterday folders; full recursive discovery runs every 30 seconds. Newer downward quota corrections are accepted instead of being permanently clamped to a prior maximum. Unchanged or hidden Statistics views and a hidden main canvas avoid unnecessary redraws. Stale telemetry removes the numeric tray icon and labels the tooltip STALE.
 
+Pace estimates use a rolling 45-minute regression, measured in percentage points per hour. The same samples produce the same pace across chart ranges. Each allowance collects a new trend after its reset, a downward correction, or a gap longer than ten minutes. At least two readings spanning one minute are required. A fully idle window reports zero. ETA projects the remaining allowance at that pace; `after reset` means the allowance resets before the projected limit, and `awaiting reset` means the reported reset has passed and a fresh allowance reading is needed. Historical estimates use the sample time. These are recent-trend estimates, not a guarantee of future usage.
+
 ## Build a standalone executable
 
 From the project directory:
@@ -117,3 +119,5 @@ Use `-Remove` to remove the current-user Startup shortcut.
 - [Ovo Timer](https://github.com/remriel/ovo-timer-android): an interactive countdown timer for Windows and Android.
 
 <a href="https://buymeacoffee.com/remriel"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" width="110"></a>
+
+Credits ETA uses the numeric prepaid balance history for the selected profile and reports time until that balance reaches zero. It measures credits/hour, independently of allowance resets. Top-ups, missing balance readings, and stale gaps restart collection. `No burn` means no decrease was observed in the recent window; `Collecting` means there is not enough history. Numeric balances are stored locally in the existing profile-specific history file; old history remains compatible. Unlimited and unavailable balances do not produce a numeric forecast.

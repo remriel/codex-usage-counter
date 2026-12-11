@@ -460,6 +460,7 @@ class UsageHistory:
             "total_tokens",
             "last_tokens",
             "context_window",
+            "credits_remaining",
         ):
             value = number(item.get(field))
             if value is not None and math.isfinite(value) and value >= 0:
@@ -535,7 +536,7 @@ class UsageHistory:
                     previous.get("model") == point.get("model")
                     and previous.get("reasoning_effort") == point.get("reasoning_effort")
                 )
-                if same_minute and same_usage and same_reset and same_window and same_five_hour and same_session and same_context:
+                if same_minute and same_usage and same_reset and same_window and same_five_hour and same_session and same_context and previous.get("credits_remaining") == point.get("credits_remaining"):
                     ordered[-1] = point
                     continue
             ordered.append(point)
@@ -599,8 +600,9 @@ class UsageHistory:
             "total_tokens",
             "last_tokens",
             "context_window",
+            "credits_remaining",
         ):
-            value = getattr(snapshot, field)
+            value = number(getattr(snapshot, field))
             if value is not None and math.isfinite(value) and value >= 0:
                 point[field] = float(value)
         if snapshot.source_path:
@@ -904,6 +906,8 @@ class UsageHistory:
         origin = points[0]["timestamp"]
         xs = [(point["timestamp"] - origin) / 3600 for point in points]
         ys = [point["used_percent"] for point in points]
+        if min(ys) == max(ys):
+            return 0.0
         mean_x = sum(xs) / len(xs)
         mean_y = sum(ys) / len(ys)
         denominator = sum((value - mean_x) ** 2 for value in xs)
@@ -917,105 +921,66 @@ class UsageHistory:
         points: Optional[list[dict[str, Any]]] = None,
         value_field: str = "used_percent",
     ) -> list[dict[str, Any]]:
-        """Return recent trend rates using a reset-aware regression plus EMA."""
+        """Return a bounded, reset-aware 45-minute regression in points/hour.
 
+        No recursive smoothing: the same observed window must give the same
+        estimate on the main screen and every chart range. Corrections and
+        stale gaps start fresh collection rather than implying consumption.
+        """
         points = self.chart_points(hours) if points is None else (
             points if points is self.points else self._sanitize(points)
         )
-        points = [point for point in points if number(point.get(value_field)) is not None]
+        credits = value_field == "credits_remaining"
+        if not credits:
+            points = [point for point in points if number(point.get(value_field)) is not None]
         series: list[dict[str, Any]] = []
-        smoothed: Optional[float] = None
+        window: deque[dict[str, Any]] = deque()
         segment = 0
-        if not points:
-            return series
-
-        origin = points[0]["timestamp"]
-        window: deque[tuple[dict[str, Any], float, float]] = deque()
-        sum_x = 0.0
-        sum_y = 0.0
-        sum_x_squared = 0.0
-        sum_xy = 0.0
         reset_field = "five_hour_resets_at" if value_field == "five_hour_used_percent" else "resets_at"
         previous_reset: Optional[float] = None
-
         for point in points:
-            point_reset = number(point.get(reset_field))
+            if number(point.get(value_field)) is None:
+                if window:
+                    window.clear()
+                    segment += 1
+                continue
+            point_reset = None if credits else number(point.get(reset_field))
             reset_changed = (
-                previous_reset is not None
-                and point_reset is not None
+                previous_reset is not None and point_reset is not None
                 and abs(point_reset - previous_reset) > RESET_TIME_TOLERANCE_SECONDS
             )
-            if reset_changed:
+            discontinuity = window and (
+                point["timestamp"] - window[-1]["timestamp"] > ACTIVE_SIGNAL_MAX_AGE_SECONDS
+                or ((float(point[value_field]) > float(window[-1][value_field])) if credits
+                    else (float(point[value_field]) < float(window[-1][value_field])))
+            )
+            if reset_changed or discontinuity:
                 window.clear()
-                sum_x = 0.0
-                sum_y = 0.0
-                sum_x_squared = 0.0
-                sum_xy = 0.0
-                smoothed = None
                 segment += 1
-
             cutoff = point["timestamp"] - RATE_WINDOW_MINUTES * 60
-            had_window = bool(window)
-            while window and window[0][0]["timestamp"] < cutoff:
-                _, old_x, old_y = window.popleft()
-                sum_x -= old_x
-                sum_y -= old_y
-                sum_x_squared -= old_x * old_x
-                sum_xy -= old_x * old_y
-            if had_window and not window:
-                smoothed = None
-                segment += 1
-
-            same_allowance_window = (
-                previous_reset is not None
-                and point_reset is not None
-                and abs(point_reset - previous_reset) <= RESET_TIME_TOLERANCE_SECONDS
-            )
-            # The same allowance window can receive corrected, lower readings.
-            # Those are not resets: keep the pace history continuous, and break
-            # the series only when the server reports a new reset boundary.
-            if (
-                window
-                and not reset_changed
-                and not same_allowance_window
-                and float(point[value_field]) < float(window[-1][0][value_field])
-            ):
-                window.clear()
-                sum_x = 0.0
-                sum_y = 0.0
-                sum_x_squared = 0.0
-                sum_xy = 0.0
-                smoothed = None
-                segment += 1
-
-            x = (point["timestamp"] - origin) / 3600
-            y = float(point[value_field])
-            window.append((point, x, y))
-            sum_x += x
-            sum_y += y
-            sum_x_squared += x * x
-            sum_xy += x * y
-            previous_reset = point_reset
-
-            count = len(window)
-            denominator = count * sum_x_squared - sum_x * sum_x
-            elapsed_seconds = point["timestamp"] - window[0][0]["timestamp"]
-            if count < RATE_MIN_POINTS or elapsed_seconds < RATE_MIN_SPAN_SECONDS or denominator <= 0:
+            while window and window[0]["timestamp"] < cutoff:
+                window.popleft()
+            window.append(point)
+            if point_reset is not None:
+                previous_reset = point_reset
+            elapsed = point["timestamp"] - window[0]["timestamp"]
+            if len(window) < RATE_MIN_POINTS or elapsed < RATE_MIN_SPAN_SECONDS:
                 continue
-            raw_rate = (count * sum_xy - sum_x * sum_y) / denominator
-            if not math.isfinite(raw_rate):
+            # Center on this window, not the start of a month-long chart.
+            # This avoids cancellation in sum(x*x) - sum(x)**2 / n.
+            rate = self._slope([
+                {"timestamp": sample["timestamp"], "used_percent": float(sample[value_field]) * (-1 if credits else 1)}
+                for sample in window
+            ])
+            if rate is None or not math.isfinite(rate):
                 continue
-            raw_rate = max(0.0, raw_rate)
-            smoothed = raw_rate if smoothed is None else smoothed * 0.65 + raw_rate * 0.35
-            series.append(
-                {
-                    "timestamp": point["timestamp"],
-                    "used_percent": y,
-                    "value_field": value_field,
-                    "rate_per_hour": smoothed,
-                    "segment": float(segment),
-                }
-            )
+            series.append({
+                "timestamp": point["timestamp"],
+                "used_percent": float(point[value_field]),
+                "value_field": value_field,
+                "rate_per_hour": max(0.0, rate),
+                "segment": float(segment),
+            })
         return series
 
     def token_rate_series(
@@ -2310,17 +2275,17 @@ class UsageApp:
         self.canvas = tk.Canvas(
             self.root,
             width=460,
-            height=482,
+            height=522,
             bg=COLORS["ink"],
             highlightthickness=0,
             bd=0,
         )
         self.canvas.pack(fill="both", expand=True)
 
-        self.refresh_button = self._make_button("Refresh now", self.refresh_now, COLORS["panel_raised"], 22, 436, 100)
-        self.hide_button = self._make_button("Hide to tray", self.hide_to_tray, COLORS["panel_raised"], 130, 436, 110)
-        self.settings_button = self._make_button("Settings", self.open_settings, COLORS["panel_raised"], 248, 436, 86)
-        self.dashboard_button = self._make_button("Dashboard", self.open_dashboard, COLORS["coral"], 342, 436, 96)
+        self.refresh_button = self._make_button("Refresh now", self.refresh_now, COLORS["panel_raised"], 22, 476, 100)
+        self.hide_button = self._make_button("Hide to tray", self.hide_to_tray, COLORS["panel_raised"], 130, 476, 110)
+        self.settings_button = self._make_button("Settings", self.open_settings, COLORS["panel_raised"], 248, 476, 86)
+        self.dashboard_button = self._make_button("Dashboard", self.open_dashboard, COLORS["coral"], 342, 476, 96)
         self.stats_button = self._make_button("Stats", self.open_statistics, COLORS["panel_raised"], 314, 20, 58)
 
         self.context_menu = tk.Menu(
@@ -2351,11 +2316,11 @@ class UsageApp:
 
     def _initial_geometry(self) -> str:
         try:
-            width, height = 460, 482
+            width, height = 460, 522
             screen_w = self.root.winfo_screenwidth()
             screen_h = self.root.winfo_screenheight()
         except tk.TclError:
-            return "460x482+40+40"
+            return "460x522+40+40"
         return f"{width}x{height}+{max(20, screen_w - width - 36)}+{max(20, screen_h - height - 80)}"
 
     def _make_button(self, text: str, command: Any, background: str, x: int, y: int, width: int) -> tk.Button:
@@ -2407,13 +2372,15 @@ class UsageApp:
         return "remaining" if self.settings.display_mode == "remaining" else "used"
 
     def _current_rate(self, value_field: str = "used_percent") -> Optional[float]:
-        """Return the latest smoothed recent usage rate in percentage points per hour."""
+        """Return the latest recent usage rate in percentage points per hour."""
 
         period_hours = max(1, (RATE_WINDOW_MINUTES + 59) // 60)
         points = self.history.chart_points(period_hours)
         rate_points = self.history.rate_series(period_hours, points, value_field=value_field)
         field_points = [point for point in points if number(point.get(value_field)) is not None]
         if not field_points or not rate_points or abs(rate_points[-1]["timestamp"] - field_points[-1]["timestamp"]) > 1:
+            return None
+        if not 0 <= time.time() - field_points[-1]["timestamp"] <= ACTIVE_SIGNAL_MAX_AGE_SECONDS:
             return None
         rate = rate_points[-1]["rate_per_hour"]
         return rate if math.isfinite(rate) else None
@@ -2441,8 +2408,13 @@ class UsageApp:
         resets_at: Optional[float] = None,
         as_of: Optional[float] = None,
     ) -> str:
-        if current is None or not math.isfinite(current):
+        if current is None or not math.isfinite(current) or current < 0:
             return "n/a"
+        now = as_of if as_of is not None else time.time()
+        if not math.isfinite(now):
+            return "n/a"
+        if resets_at is not None and math.isfinite(resets_at) and resets_at <= now:
+            return "awaiting reset"
         if current >= 100:
             return "now"
         if rate is None or not math.isfinite(rate) or rate <= 0:
@@ -2458,8 +2430,29 @@ class UsageApp:
             and now + hours_to_limit * 3600 >= resets_at
         ):
             return "after reset"
+        return UsageApp._format_duration(hours_to_limit)
+
+    @staticmethod
+    def _format_credit_eta(balance: Optional[str], rate: Optional[float]) -> str:
+        if balance == "Unlimited":
+            return "Unlimited"
+        remaining = number(balance)
+        if remaining is None or remaining < 0:
+            return "Unavailable"
+        if remaining == 0:
+            return "now"
+        if rate is None or not math.isfinite(rate) or rate < 0:
+            return "Collecting"
+        if rate == 0:
+            return "No burn"
+        return UsageApp._format_duration(remaining / rate)
+
+    @staticmethod
+    def _format_duration(hours_to_limit: float) -> str:
         if hours_to_limit >= 24 * 365:
             return ">1y"
+        if hours_to_limit * 60 < 1:
+            return "<1m"
         if hours_to_limit < 1:
             return f"{max(1, int(round(hours_to_limit * 60)))}m"
         if hours_to_limit < 24:
@@ -2640,7 +2633,7 @@ class UsageApp:
             self.canvas.create_text(x, 207, text=label, anchor="w", fill=color, font=("Segoe UI", 9, "bold"))
             self.canvas.create_text(x, 235, text=self._format_rate(rate), anchor="w", fill=COLORS["amber"], font=("Segoe UI", 15, "bold"))
             self.canvas.create_text(x, 266, text="ETA TO LIMIT", anchor="w", fill=COLORS["muted"], font=("Segoe UI", 9, "bold"))
-            self.canvas.create_text(x + 92, 266, text=eta, anchor="w", fill=COLORS["mint"], font=("Segoe UI", 12, "bold"))
+            self.canvas.create_text(x + 92, 266, text=eta, anchor="w", fill=COLORS["mint"], font=("Segoe UI", 10 if len(eta) > 11 else 12, "bold"))
             resets = snapshot.five_hour_resets_at if label.startswith("5-") else snapshot.resets_at
             self.canvas.create_text(x, 288, text=f"resets in {format_countdown(resets)}", anchor="w", fill=COLORS["soft"], font=("Segoe UI", 9, "bold"))
 
@@ -2658,12 +2651,24 @@ class UsageApp:
             token_detail += f"  ·  {cached_share:.0f}% CACHED"
         self.canvas.create_text(270, 338, text=token_detail, anchor="w", fill=COLORS["soft"], font=("Segoe UI", 8, "bold"))
 
-        self._rounded_rect(16, 364, 444, 396, 10, COLORS["panel_raised"], COLORS["line"])
+        self._rounded_rect(16, 364, 444, 436, 10, COLORS["panel_raised"], COLORS["line"])
         self.canvas.create_text(30, 380, text="PREPAID CREDITS REMAINING", anchor="w",
                                 fill=COLORS["muted"], font=("Segoe UI", 9, "bold"))
         self.canvas.create_text(430, 380, text=snapshot.credits_remaining or "Unavailable", anchor="e",
                                 fill=COLORS["mint"] if snapshot.credits_remaining is not None else COLORS["soft"],
                                 font=("Segoe UI", 11, "bold"), tags=("prepaid-credit-value",))
+
+        credit_rate = self._current_rate("credits_remaining") if snapshot.credits_remaining is not None and not snapshot.is_stale else None
+        credit_eta = self._format_credit_eta(snapshot.credits_remaining, credit_rate) if not snapshot.is_stale else "Unavailable"
+        credit_pace = f"{credit_rate:.3g} credits/hr" if credit_rate is not None else "Collecting"
+        if number(snapshot.credits_remaining) is None or snapshot.is_stale:
+            credit_pace = "--"
+        self.canvas.create_text(30, 407, text="CREDITS ETA", anchor="w", fill=COLORS["muted"],
+                                font=("Segoe UI", 9, "bold"))
+        self.canvas.create_text(126, 407, text=credit_eta, anchor="w", fill=COLORS["mint"],
+                                font=("Segoe UI", 12, "bold"), tags=("credits-eta",))
+        self.canvas.create_text(430, 426, text=credit_pace, anchor="e", fill=COLORS["amber"],
+                                font=("Segoe UI", 10, "bold"), tags=("credits-pace",))
 
         if snapshot.error:
             footer = snapshot.error
@@ -2673,7 +2678,7 @@ class UsageApp:
             source = "Account · local + cloud" if snapshot.allowance_source == "account" else "Local telemetry"
             footer = f"{source}  ·  {signal}"
             footer_color = COLORS["muted"]
-        self.canvas.create_text(20, 414, text=footer, anchor="w", fill=footer_color, font=("Segoe UI", 8))
+        self.canvas.create_text(20, 454, text=footer, anchor="w", fill=footer_color, font=("Segoe UI", 8))
 
     def _update_tray(self, snapshot: UsageSnapshot) -> None:
         display_percent = self._display_percent(snapshot)
@@ -4471,6 +4476,11 @@ class UsageApp:
         five_hour_current_rate = None
         if five_hour_points and five_hour_rate_points and abs(five_hour_rate_points[-1]["timestamp"] - five_hour_points[-1]["timestamp"]) <= 1:
             five_hour_current_rate = five_hour_rate_points[-1]["rate_per_hour"]
+        if live_view:
+            current_rate = self._current_rate() if not self.snapshot.is_stale else None
+            five_hour_current_rate = self._current_rate("five_hour_used_percent") if not self.snapshot.is_stale else None
+        weekly_as_of = time.time() if live_view else (latest_point["timestamp"] if latest_point else end_time)
+        five_hour_as_of = time.time() if live_view else (five_hour_points[-1]["timestamp"] if five_hour_points else end_time)
         current_token_rate = token_rate_points[-1]["token_rate_per_minute"] if token_rate_points else None
         token_points = [point for point in usage_points if number(point.get("total_tokens")) is not None]
         current_tokens = token_points[-1]["total_tokens"] if token_points else (self.snapshot.total_tokens if live_view else None)
@@ -4533,8 +4543,8 @@ class UsageApp:
         pace_cards = [
             ("5-HOUR PACE", rate_text(five_hour_current_rate), COLORS["cyan"]),
             ("WEEKLY PACE", rate_text(current_rate), COLORS["violet"]),
-            ("5-HOUR ETA", self._format_eta(five_hour_current, five_hour_current_rate, five_hour_reset), COLORS["cyan"]),
-            ("WEEKLY ETA", self._format_eta(current, current_rate, weekly_reset), COLORS["violet"]),
+            ("5-HOUR ETA", self._format_eta(five_hour_current, five_hour_current_rate, five_hour_reset, five_hour_as_of), COLORS["cyan"]),
+            ("WEEKLY ETA", self._format_eta(current, current_rate, weekly_reset, weekly_as_of), COLORS["violet"]),
         ]
         token_cards = [
             ("CURRENT TASK TOKENS", format_token_count(current_tokens), COLORS["mint"]),
